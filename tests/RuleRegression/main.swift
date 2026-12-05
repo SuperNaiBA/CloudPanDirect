@@ -161,9 +161,9 @@ check("钉钉主后缀", dingtalk.pathHost, "tms.dingtalk.com")
 check("钉钉备用后缀", (dingtalk.suffixHosts ?? []).joined(separator: "|"), "n.dingtalk.com")
 check("钉钉出口数量", "\(dingtalk.servers.count)", "5")
 check("钉钉出口与反诈同族", dingtalk.servers.first?.host ?? "nil", "110.242.70.68")
-check("钉钉握手报文（主后缀）",
-      GatewayHandshake.connectRequest(host: "oapi.dingtalk.com", port: 443, suffix: dingtalk.pathHost, delHost: dingtalk.delHost),
-      "CONNECT oapi.dingtalk.com:443@tms.dingtalk.com HTTP/1.1\r\n\r\n")
+checkData("钉钉握手报文（主后缀）",
+          GatewayHandshake.connectRequest(host: "oapi.dingtalk.com", port: 443, suffix: dingtalk.pathHost, delHost: dingtalk.delHost),
+          "CONNECT oapi.dingtalk.com:443@tms.dingtalk.com HTTP/1.1\r\n\r\n")
 
 let dingtalkConfig = ProxyConfig.dingtalk()
 check("钉钉配置通过自检", "\(dingtalkConfig.validationIssues())", "[]")
