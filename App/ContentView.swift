@@ -930,7 +930,7 @@ struct ContentView: View {
                     isExpanded.wrappedValue.toggle()
                 } label: {
                     HStack(spacing: 6) {
-                        Text("网关（\(kind == .pan ? "云盘直连" : (kind == .fraud ? "反诈直连" : (kind == .baidu ? "百度直连" : "钉钉免流"))）")
+                        Text("网关（\(kind == .pan ? "云盘直连" : (kind == .fraud ? "反诈直连" : (kind == .baidu ? "百度直连" : "钉钉免流")))）")
                             .foregroundStyle(.primary)
                         Spacer()
                     }
