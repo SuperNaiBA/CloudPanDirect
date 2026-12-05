@@ -565,6 +565,9 @@ struct ContentView: View {
 
     private var aboutCard: some View {
         CardContainer(palette: palette, title: "使用说明") {
+            Text("版本：\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")（GitHub Actions 构建）")
+                .font(.caption2)
+                .foregroundStyle(palette.subText)
             Text("流量三栏里的数字只算这条隧道真正转发的字节（上下行都算），断开后归零。")
                 .font(.caption2)
                 .foregroundStyle(palette.subText)

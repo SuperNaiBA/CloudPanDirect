@@ -125,19 +125,43 @@ final class TunnelController: ObservableObject {
         }
     }
 
+    /// v104：分步包装——哪一步失败直接报出来（巨魔环境下「配置没建起来」到底是读配置、
+    /// 保存被拒、还是启动被拒，处理办法完全不同）。
+    private struct NetStepError: Error {
+        let step: String
+        let cause: Error
+    }
+
     /// 真正启动隧道的主体：建/取配置 → 保存 → 启动。
     private func startWithManager() async throws {
-        let manager = try await loadOrCreateManager()
+        let manager: NETunnelProviderManager
+        do {
+            manager = try await loadOrCreateManager()
+        } catch {
+            throw NetStepError(step: "读取或创建 VPN 配置", cause: error)
+        }
         manager.isEnabled = true
         // v80：每次连接前刷新下发内容，配置改过、方案切过都能即时带进扩展。
         if let proto = manager.protocolConfiguration as? NETunnelProviderProtocol {
             proto.providerConfiguration = providerConfiguration(scope: scope)
             manager.protocolConfiguration = proto
         }
-        try await manager.saveToPreferences()
-        try await manager.loadFromPreferences()
+        do {
+            try await manager.saveToPreferences()
+        } catch {
+            throw NetStepError(step: "保存 VPN 配置到系统（失败=系统拒绝为本 App 建配置：未签名包/巨魔环境常见）", cause: error)
+        }
+        do {
+            try await manager.loadFromPreferences()
+        } catch {
+            throw NetStepError(step: "重新读取系统配置", cause: error)
+        }
         self.manager = manager
-        try manager.connection.startVPNTunnel()
+        do {
+            try manager.connection.startVPNTunnel()
+        } catch {
+            throw NetStepError(step: "启动隧道", cause: error)
+        }
         refreshStatus()
         // v64：每次启动隧道后自动清一次日志与流量计数，导出的诊断只含本次会话，
         // 不用再手动「一键清除缓存」。等 1.2 秒让扩展就绪，否则 resetTraffic 会打空。
@@ -149,7 +173,12 @@ final class TunnelController: ObservableObject {
 
     /// v103：error 5 / 1 / 4 都值得删旧重建——被拒的旧配置留在系统里只会一直复用、不再弹授权窗。
     private static func isRecoverableConfigError(_ error: Error) -> Bool {
-        let ns = error as NSError
+        let ns: NSError
+        if let step = error as? NetStepError {
+            ns = step.cause as NSError
+        } else {
+            ns = error as NSError
+        }
         guard ns.domain == NEVPNErrorDomain else { return false }
         return [1, 4, 5].contains(ns.code)
     }
@@ -157,12 +186,18 @@ final class TunnelController: ObservableObject {
     /// 删掉本 bundle 的所有旧 VPN 配置（含被拒的），再走一遍正常启动。
     /// 新配置从没被系统批过，startVPNTunnel 时系统才会重新弹「要添加 VPN 配置」。
     private func rebuildManagerAndStart() async throws {
+        var removed = 0
         if let existing = try? await NETunnelProviderManager.loadAllFromPreferences() {
             for item in existing {
                 guard (item.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier
                     == TunnelConstants.providerBundleIdentifier else { continue }
                 item.isEnabled = false
-                try? await item.removeFromPreferences()
+                do {
+                    try await item.removeFromPreferences()
+                    removed += 1
+                } catch {
+                    ProxyLog.error("删旧 VPN 配置失败（\(item.localizedDescription)）：\(error.localizedDescription)")
+                }
             }
         }
         manager = nil
@@ -1104,10 +1139,13 @@ final class TunnelController: ObservableObject {
 
     /// 把 NEVPNError 的裸错误码翻成人话。
     private func describe(_ error: Error) -> String {
+        if let step = error as? NetStepError {
+            return "「\(step.step)」失败：\(describe(step.cause))"
+        }
         let ns = error as NSError
         if ns.domain == NEVPNErrorDomain {
             switch ns.code {
-            case 1: return "配置无效：扩展缺少 packet-tunnel-provider 能力（免费证书签的包必然如此，巨魔装未签名包不受影响）"
+            case 1: return "配置无效：扩展缺少 packet-tunnel-provider 能力（未签名/免费证书签的包必然如此，巨魔装未签名包同样如此）"
             case 2: return "配置已存在，先删掉系统 VPN 列表里的旧条目"
             case 3: return "扩展未启用"
             case 4: return "配置未就绪：描述文件与能力不匹配（付费签的包才报这个）"
