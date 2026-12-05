@@ -105,27 +105,69 @@ final class TunnelController: ObservableObject {
         isBusy = true
         defer { isBusy = false }
         do {
-            let manager = try await loadOrCreateManager()
-            manager.isEnabled = true
-            // v80：每次连接前刷新下发内容，配置改过、方案切过都能即时带进扩展。
-            if let proto = manager.protocolConfiguration as? NETunnelProviderProtocol {
-                proto.providerConfiguration = providerConfiguration(scope: scope)
-                manager.protocolConfiguration = proto
-            }
-            try await manager.saveToPreferences()
-            try await manager.loadFromPreferences()
-            self.manager = manager
-            try manager.connection.startVPNTunnel()
-            refreshStatus()
-            // v64：每次启动隧道后自动清一次日志与流量计数，导出的诊断只含本次会话，
-            // 不用再手动「一键清除缓存」。等 1.2 秒让扩展就绪，否则 resetTraffic 会打空。
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 1_200_000_000)
-                await self?.autoClearOnStart()
-            }
+            try await startWithManager()
         } catch {
+            // v103：error 5（权限被拒）等配置类错误，多为「旧配置被拒后系统不再补弹授权窗」。
+            // 巨魔/重装场景下尤其常见——删掉旧配置重建一次再试，系统就会重新弹「要添加 VPN 配置」。
+            // error 1/4（能力/描述文件不匹配）同样删旧重建，重建后还失败才是真没 entitlements。
+            if Self.isRecoverableConfigError(error) {
+                errorMessage = describe(error) + "（正在删掉旧配置重建一次，请留意系统弹出的授权窗…）"
+                do {
+                    try await rebuildManagerAndStart()
+                    errorMessage = nil
+                    return
+                } catch {
+                    errorMessage = describe(error) + "（重建后仍失败：到 设置 → 通用 → VPN 与设备管理 删掉本 App 的旧 VPN 配置，重启手机后再试）"
+                    return
+                }
+            }
             errorMessage = describe(error)
         }
+    }
+
+    /// 真正启动隧道的主体：建/取配置 → 保存 → 启动。
+    private func startWithManager() async throws {
+        let manager = try await loadOrCreateManager()
+        manager.isEnabled = true
+        // v80：每次连接前刷新下发内容，配置改过、方案切过都能即时带进扩展。
+        if let proto = manager.protocolConfiguration as? NETunnelProviderProtocol {
+            proto.providerConfiguration = providerConfiguration(scope: scope)
+            manager.protocolConfiguration = proto
+        }
+        try await manager.saveToPreferences()
+        try await manager.loadFromPreferences()
+        self.manager = manager
+        try manager.connection.startVPNTunnel()
+        refreshStatus()
+        // v64：每次启动隧道后自动清一次日志与流量计数，导出的诊断只含本次会话，
+        // 不用再手动「一键清除缓存」。等 1.2 秒让扩展就绪，否则 resetTraffic 会打空。
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            await self?.autoClearOnStart()
+        }
+    }
+
+    /// v103：error 5 / 1 / 4 都值得删旧重建——被拒的旧配置留在系统里只会一直复用、不再弹授权窗。
+    private static func isRecoverableConfigError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        guard ns.domain == NEVPNErrorDomain else { return false }
+        return [1, 4, 5].contains(ns.code)
+    }
+
+    /// 删掉本 bundle 的所有旧 VPN 配置（含被拒的），再走一遍正常启动。
+    /// 新配置从没被系统批过，startVPNTunnel 时系统才会重新弹「要添加 VPN 配置」。
+    private func rebuildManagerAndStart() async throws {
+        if let existing = try? await NETunnelProviderManager.loadAllFromPreferences() {
+            for item in existing {
+                guard (item.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier
+                    == TunnelConstants.providerBundleIdentifier else { continue }
+                item.isEnabled = false
+                try? await item.removeFromPreferences()
+            }
+        }
+        manager = nil
+        managerTask = nil
+        try await startWithManager()
     }
 
     func stop() {
@@ -1065,11 +1107,11 @@ final class TunnelController: ObservableObject {
         let ns = error as NSError
         if ns.domain == NEVPNErrorDomain {
             switch ns.code {
-            case 1: return "配置无效：扩展缺少 packet-tunnel-provider 能力（免费证书签的包必然如此）"
+            case 1: return "配置无效：扩展缺少 packet-tunnel-provider 能力（免费证书签的包必然如此，巨魔装未签名包不受影响）"
             case 2: return "配置已存在，先删掉系统 VPN 列表里的旧条目"
             case 3: return "扩展未启用"
-            case 4: return "配置未就绪：描述文件与能力不匹配"
-            case 5: return "权限不足：需在弹窗里允许添加 VPN 配置"
+            case 4: return "配置未就绪：描述文件与能力不匹配（付费签的包才报这个）"
+            case 5: return "权限不足：系统拒绝添加 VPN 配置（巨魔环境下旧配置被拒后不再补弹授权窗，点「开始免流」会自动删旧重建一次——留意系统弹窗）"
             default: return "隧道错误 \(ns.code)：\(ns.localizedDescription)"
             }
         }
