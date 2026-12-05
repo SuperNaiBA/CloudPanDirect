@@ -1145,11 +1145,11 @@ final class TunnelController: ObservableObject {
         let ns = error as NSError
         if ns.domain == NEVPNErrorDomain {
             switch ns.code {
-            case 1: return "配置无效：扩展缺少 packet-tunnel-provider 能力（未签名/免费证书签的包必然如此，巨魔装未签名包同样如此）"
+            case 1: return "配置无效：扩展缺少 packet-tunnel-provider 能力（自签/无描述文件的包装不上此能力；用 Sideloadly/爱思按付费证书重签后即可）"
             case 2: return "配置已存在，先删掉系统 VPN 列表里的旧条目"
             case 3: return "扩展未启用"
             case 4: return "配置未就绪：描述文件与能力不匹配（付费签的包才报这个）"
-            case 5: return "权限不足：系统拒绝添加 VPN 配置（巨魔环境下旧配置被拒后不再补弹授权窗，点「开始免流」会自动删旧重建一次——留意系统弹窗）"
+            case 5: return "权限不足：系统拒绝添加 VPN 配置（自签/巨魔直装的包没有描述文件，系统不认受限 entitlement；用 Sideloadly/爱思按证书签名后即可，iOS 17 实测证书签名直接可用）"
             default: return "隧道错误 \(ns.code)：\(ns.localizedDescription)"
             }
         }
