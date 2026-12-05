@@ -92,6 +92,22 @@ scripts/push-signing-secrets.sh --p12 ~/Downloads/CloudPanDirect.p12 --p12-passw
 - 两份 profile 的 `method` 必须与你选的 `export_method` 对上：`development` 只认开发 profile，`ad-hoc` 要 Ad Hoc profile，混用会在 `-exportArchive` 阶段失败。
 - `development` / `ad-hoc` 的 profile 只允许安装到其中登记过的设备 UDID。
 
+## 四·五、本次实测踩过的坑（2026-12-05，v102 钉钉免流出包）
+
+- **OAuth/gh token 缺 `workflow` scope**：推 `.github/workflows/` 时 git push 直接被拒
+  （`refusing to allow an OAuth App to create or update workflow ... without workflow scope`），
+  contents API 与 Git Data API 建 workflow 路径同样 404。**只能**签发带 `workflow` scope 的
+  classic PAT（repo + workflow）或 fine-grained PAT（Contents、Workflows 读写），没有绕法。
+- **shell 脚本没执行位**：zip 解压/git 不保留 755，CI 里 `./tests/RuleRegression/run.sh`
+  Permission denied。本仓库已 `git update-index --chmod=+x` 修掉，新脚本记得补。
+- **回归用例里 Data 传进 check**：握手报文是 `Data`，要用 `checkData`，`check` 只收 String。
+- **字符串插值里的嵌套三元**：少一个右括号要到 xcodebuild 归档才报
+  `cannot find ')' to match opening '(' in string interpolation`，Swift 编译器不在本地时
+  只能靠 CI 兜底——改完 UI 里的插值表达式先数一遍括号。
+
+令牌存放：`~/.config/cloudpandirect/github-token`（600），已注册 git credential store，
+`git push origin main` 直接可用。
+
 ## 五、常见报错
 
 | 现象 | 原因 | 处理 |
