@@ -308,31 +308,22 @@ jobs:
           xcodebuild "${export_args[@]}"
           ls -lh "$BUILD_DIR/export"
 
-      - name: Package unsigned IPA
-        if: steps.signing.outputs.mode == 'none'
-        run: |
-          set -euo pipefail
-          APP_PATH=$(find "$ARCHIVE_PATH/Products/Applications" -maxdepth 1 -name "*.app" | head -n 1)
-          [ -n "$APP_PATH" ] || { echo "未找到 .app 产物" >&2; exit 1; }
-          echo "app: $APP_PATH"
-          rm -rf "$BUILD_DIR/ipa"
-          mkdir -p "$BUILD_DIR/ipa/Payload" "$BUILD_DIR/export"
-          cp -R "$APP_PATH" "$BUILD_DIR/ipa/Payload/"
-          (cd "$BUILD_DIR/ipa" && /usr/bin/zip -qry "../export/CloudPanDirect-unsigned.ipa" Payload)
-          ls -lh "$BUILD_DIR/export"
-
       - name: Package adhoc IPA
         if: steps.signing.outputs.mode == 'none'
         run: |
           set -euo pipefail
           APP_PATH=$(find "$ARCHIVE_PATH/Products/Applications" -maxdepth 1 -name "*.app" | head -n 1)
           [ -n "$APP_PATH" ] || { echo "未找到 .app 产物" >&2; exit 1; }
+          echo "app: $APP_PATH"
           rm -rf "$BUILD_DIR/adhoc"
           mkdir -p "$BUILD_DIR/adhoc/Payload"
           cp -R "$APP_PATH" "$BUILD_DIR/adhoc/Payload/"
           APP="$BUILD_DIR/adhoc/Payload/$(basename "$APP_PATH")"
 
-          # 先签扩展、再签主 App（ad-hoc 签名 = 空身份 "-"，不依赖任何证书/profile）
+          # 先签扩展、再签主 App（ad-hoc 签名 = 空身份 "-"，不依赖任何证书/profile，
+          # 但 entitlements 完整内嵌——networkextension 等受限能力都在签名里）。
+          # 巨魔直装仍不行（系统要拿描述文件授权），但 Sideloadly/爱思拿用户证书
+          # 重签时这些 entitlement 会被保留并正式授予，包即直接可用。
           for APPEX in "$APP"/PlugIns/*.appex; do
             [ -d "$APPEX" ] || continue
             echo "ad-hoc 签扩展: $APPEX"
@@ -348,7 +339,7 @@ jobs:
           codesign -dv --verbose=2 "$APP" 2>&1 | sed -n '1,8p'
           echo "--- 扩展 entitlements ---"
           codesign -d --entitlements :- "$APP"/PlugIns/*.appex 2>/dev/null | plutil -p - || true
-          (cd "$BUILD_DIR/adhoc" && /usr/bin/zip -qry "../export/CloudPanDirect-adhoc.ipa" Payload)
+          (cd "$BUILD_DIR/adhoc" && /usr/bin/zip -qry "../export/CloudPanDirect.ipa" Payload)
           ls -lh "$BUILD_DIR/export"
 
       - name: Verify IPA
