@@ -316,7 +316,7 @@ jobs:
           [ -n "$APP_PATH" ] || { echo "未找到 .app 产物" >&2; exit 1; }
           echo "app: $APP_PATH"
           rm -rf "$BUILD_DIR/adhoc"
-          mkdir -p "$BUILD_DIR/adhoc/Payload"
+          mkdir -p "$BUILD_DIR/adhoc/Payload" "$BUILD_DIR/export"
           cp -R "$APP_PATH" "$BUILD_DIR/adhoc/Payload/"
           APP="$BUILD_DIR/adhoc/Payload/$(basename "$APP_PATH")"
 
